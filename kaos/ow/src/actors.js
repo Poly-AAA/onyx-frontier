@@ -1,6 +1,7 @@
 /** Joueur et PNJ : modèles GLB PSX (manifeste), AnimationMixer, routines inertes/scriptées. */
 import { walkSpeed } from "./core/gen.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
+import { boneCanon, boneNames } from "./bones.js";
 
 const cache = new Map();
 export function loadCached(eng, url) {
@@ -29,8 +30,12 @@ function clipOf(anims, names) {
   return null;
 }
 
+
+function skinnedOf(obj) { let s = null; obj.traverse((o) => { if (!s && o.isSkinnedMesh) s = o; }); return s; }
+const retargetCache = new Map();
+
 /** Monte un GLB (cloné, PSX, 1,80 m) sur root et renvoie play/animate via AnimationMixer. */
-export function attachModel(eng, root, gltf, height = 1.8) {
+export function attachModel(eng, root, gltf, height = 1.8, srcGltf = null) {
   root.clear();
   const model = SkeletonUtils.clone(gltf.scene);
   eng.psxify(model);
@@ -50,6 +55,30 @@ export function attachModel(eng, root, gltf, height = 1.8) {
   for (const [k, names] of Object.entries(CLIP)) {
     const c = clipOf(gltf.animations || [], names);
     if (c) actions[k] = mixer.clipAction(c);
+  }
+  // Retarget des clips d'un autre rig (CSAF → Vinrax) si le squelette le permet, sans toucher aux fichiers.
+  if (!actions.walk && !actions.idle && srcGltf && (srcGltf.animations || []).length) {
+    try {
+      const dst = skinnedOf(model), srcMesh = skinnedOf(srcGltf.scene);
+      if (dst && dst.skeleton && srcMesh && srcMesh.skeleton) {
+        const { names, hits } = boneNames(dst.skeleton.bones, srcMesh.skeleton.bones);
+        if (hits >= 8) {
+          const hip = names[Object.keys(names).find((k) => boneCanon(k) === "hips")] || "DEF-hips";
+          const key = dst.skeleton.bones.map((b) => b.name).join(",") + ":" + hits;
+          let clips = retargetCache.get(key);
+          if (!clips) {
+            clips = {};
+            for (const [k, nms] of Object.entries(CLIP)) {
+              const c = clipOf(srcGltf.animations, nms);
+              if (!c) continue;
+              clips[k] = SkeletonUtils.retargetClip(dst, srcMesh, c, { names, hip, preserveBonePositions: true });
+            }
+            retargetCache.set(key, clips);
+          }
+          for (const [k, c] of Object.entries(clips)) if (c && !actions[k]) actions[k] = mixer.clipAction(c);
+        }
+      }
+    } catch (e) { /* retarget impossible : le PNJ reste en pose statique */ }
   }
   let current = null;
   const play = (name, fade = 0.18) => {
@@ -131,7 +160,16 @@ export function createNpc(eng, def, manifest) {
   const st = { def, body, class: def.class || "scripted", rig: null, wait: 0, mode: "idle", k: 0 };
   const a = assetOf(manifest, def.asset);
   st.ready = a
-    ? loadCached(eng, a.url).then((g) => { st.rig = attachModel(eng, body.root, g, 1.8); body.animate = (dt, sp, w) => st.rig.animate(dt, sp, w); if (st.class === "inert") body.animate(0, 0, def.pose || "idle"); })
+    ? loadCached(eng, a.url).then(async (g) => {
+        let src = null;
+        if (!(g.animations && g.animations.length) && manifest) {
+          const csaf = assetOf(manifest, "csaf_patrol");
+          if (csaf && csaf.url !== a.url) src = await loadCached(eng, csaf.url);
+        }
+        st.rig = attachModel(eng, body.root, g, 1.8, src);
+        body.animate = (dt, sp, w) => st.rig.animate(dt, sp, w);
+        if (st.class === "inert") body.animate(0, 0, def.pose || "idle");
+      })
     : Promise.resolve();
 
   const goToward = (dt, target, speed) => {

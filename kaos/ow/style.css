@@ -13,3 +13,8 @@
 .credits-body{font-size:11px;line-height:1.35}
 .credits-body p{margin:0 0 8px}
 #bar{grid-template-columns:repeat(4,minmax(0,1fr))}
+
+@media (max-width: 360px){
+  #bar button{font-size:11px;padding:9px 1px}
+}
+#bar button{text-overflow:clip}

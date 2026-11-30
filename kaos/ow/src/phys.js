@@ -1,8 +1,11 @@
 /** Rapier (wasm local, aucune requête externe) : sol, bâtiments, contrôleur de personnage. */
 import RAPIER from "@dimforge/rapier3d-compat";
+import { wasmBytes } from "./assetpack.js";
 
 export async function createPhysics(gravity) {
-  await RAPIER.init();
+  const wasm = await wasmBytes();
+  if (wasm) globalThis.__NF_WASM__ = wasm instanceof Uint8Array ? wasm : new Uint8Array(wasm);
+  await RAPIER.init(globalThis.__NF_WASM__ ? { module_or_path: globalThis.__NF_WASM__ } : undefined);
   const world = new RAPIER.World({ x: 0, y: gravity, z: 0 });
   const fixed = (desc, pos, rot) => { const b = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(...pos)); if (rot) b.setRotation(rot, true); return world.createCollider(desc, b); };
   return {

@@ -1,9 +1,9 @@
-/** Saleté légère (Game Boy/PSX) : valeur 0–1, affichée en 4 paliers par échange de texture. */
+/** Saleté légère (Game Boy/PSX) : valeur 0–1, affichée en 4 paliers par échange de texture (pas de plan superposé). */
 export function dirtLevel(v, th) { return v >= th[2] ? 3 : v >= th[1] ? 2 : v >= th[0] ? 1 : 0; }
 
 const cache = new Map();
 
-/** Compose la texture de base avec un overlay de crasse (taches procédurales). */
+/** Compose la texture de base avec un overlay de crasse (taches procédurales), en conservant l'alpha. */
 function dirtMap(eng, base, level) {
   if (level <= 0) return base || null;
   const key = (base ? base.uuid : "none") + ":" + level;
@@ -11,19 +11,36 @@ function dirtMap(eng, base, level) {
   const { THREE } = eng, size = 64;
   const cv = document.createElement("canvas"); cv.width = cv.height = size;
   const g = cv.getContext("2d");
-  if (base && (base.image || base.userData.canvas)) {
-    try { g.imageSmoothingEnabled = false; g.drawImage(base.image || base.userData.canvas, 0, 0, size, size); }
+  const src = base && (base.image || base.userData.canvas);
+  if (src) {
+    try { g.imageSmoothingEnabled = false; g.drawImage(src, 0, 0, size, size); }
     catch (e) { g.fillStyle = "#888"; g.fillRect(0, 0, size, size); }
   } else { g.fillStyle = "#888"; g.fillRect(0, 0, size, size); }
+  const basePix = g.getImageData(0, 0, size, size);
   const grim = eng.tex.grime(level);
   g.globalCompositeOperation = "multiply";
-  g.globalAlpha = 0.35 + level * 0.2;
+  g.globalAlpha = 0.18 + level * 0.12;
   try { g.drawImage(grim.image || grim.userData.canvas, 0, 0, size, size); } catch (e) { /* overlay facultatif */ }
   g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
+  const out = g.getImageData(0, 0, size, size);
+  for (let i = 3; i < out.data.length; i += 4) out.data[i] = basePix.data[i];
+  g.putImageData(out, 0, 0);
   const t = new THREE.CanvasTexture(cv);
   t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = base && base.wrapS != null ? base.wrapS : THREE.RepeatWrapping;
+  t.wrapT = base && base.wrapT != null ? base.wrapT : THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
   t.userData.canvas = cv; cache.set(key, t); return t;
+}
+
+function dirtOpts(clean, map, tint) {
+  const o = Object.assign({}, clean.userData && clean.userData.opts || {});
+  o.map = map;
+  o.color = tint;
+  if (clean.userData && clean.userData.opts && clean.userData.opts.color && !clean.map) {
+    /* couleur unie : le tint se mélange à la teinte d'origine */
+  }
+  return o;
 }
 
 export function createDirt(eng, cfg, saved) {
@@ -35,18 +52,22 @@ export function createDirt(eng, cfg, saved) {
     if (lv === r.level) return lv;
     r.level = lv;
     if (!eng || !r.obj) return lv;
-    const tint = ["#ffffff", "#d8d0c4", "#b8a890", "#8a7860"][lv];
+    const tint = ["#ffffff", "#e6ddd0", "#cbb89a", "#a89070"][lv];
     r.obj.traverse((o) => {
-      if (!o.isMesh || !o.material) return;
-      if (!o.userData._cleanMat) o.userData._cleanMat = o.material;
-      const clean = o.userData._cleanMat;
-      if (lv === 0) { o.material = clean; return; }
+      if (!o.isMesh || !o.material || o.isInstancedMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (!o.userData._cleanMat) o.userData._cleanMat = mats.slice();
+      const cleans = o.userData._cleanMat;
+      if (lv === 0) { o.material = cleans.length === 1 ? cleans[0] : cleans; return; }
       o.userData._dirtMat = o.userData._dirtMat || [];
       if (!o.userData._dirtMat[lv]) {
-        const map = dirtMap(eng, clean.map, lv);
-        o.userData._dirtMat[lv] = eng.material({ map, color: tint });
+        o.userData._dirtMat[lv] = cleans.map((clean) => {
+          const map = dirtMap(eng, clean.map, lv);
+          return eng.material(dirtOpts(clean, map, tint));
+        });
       }
-      o.material = o.userData._dirtMat[lv];
+      const d = o.userData._dirtMat[lv];
+      o.material = d.length === 1 ? d[0] : d;
     });
     return lv;
   }

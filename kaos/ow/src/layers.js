@@ -12,5 +12,6 @@ export const Layers = {
   C8_ai: { loadLocalModel: stub("C8.loadLocalModel"), npcReply: stub("C8.npcReply"), worldTick: stub("C8.worldTick") },
 };
 export async function loadMods(urls, api) {
-  for (const u of urls || []) { try { const m = await import(/* @vite-ignore */ new URL(u, location.href).href); if (m.register) await m.register(api); } catch (e) { console.warn("mod ignoré", u, e.message); } }
+  if (!urls || !urls.length || (typeof location !== "undefined" && location.protocol === "file:")) return;
+  for (const u of urls) { try { const m = await import(/* @vite-ignore */ new URL(u, location.href).href); if (m.register) await m.register(api); } catch (e) { /* mod facultatif */ } }
 }

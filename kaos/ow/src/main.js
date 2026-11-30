@@ -9,9 +9,9 @@ import { placeProps } from "./world/props.js";
 import { createPlayer, createNpc, createCamera } from "./actors.js";
 import { createDirt } from "./dirt.js";
 import { Layers, loadMods } from "./layers.js";
+import { getJSON } from "./assetpack.js";
 
 const $ = (s) => document.querySelector(s);
-const getJSON = (f) => fetch("data/" + f).then((r) => r.json());
 
 async function boot() {
   const cfg = await getJSON("config.json");
@@ -85,7 +85,7 @@ async function boot() {
   const bind = (id, f) => ($(id).onclick = f);
   bind("#zoomIn", () => cam.zoom(1 / cfg.camera.step)); bind("#zoomOut", () => cam.zoom(cfg.camera.step));
   bind("#pmMinus", () => { player.pm = Math.max(1, player.pm - 1); }); bind("#pmPlus", () => { player.pm = Math.min(12, player.pm + 1); });
-  bind("#modeBtn", () => { state.mode = state.mode === "move" ? "destroy" : "move"; $("#modeBtn").textContent = state.mode === "move" ? "Mode : marcher" : "Mode : détruire"; });
+  bind("#modeBtn", () => { state.mode = state.mode === "move" ? "destroy" : "move"; $("#modeBtn").textContent = state.mode === "move" ? "Marcher" : "Détruire"; });
   bind("#persoBtn", switchPerso);
   bind("#rotL", () => cam.rotate(-Math.PI / 8)); bind("#rotR", () => cam.rotate(Math.PI / 8));
   bind("#saveBtn", () => toast(doSave() ? "Sauvegardé (neofaille.v1)" : "Échec de sauvegarde"));

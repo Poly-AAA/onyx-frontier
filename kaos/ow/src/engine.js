@@ -4,6 +4,9 @@
 import { THREE } from "./three.js";
 import { attribute, time, sin, positionLocal, uv, vec2, vec3, vec4, float, uniform, instancedBufferAttribute, texture, floor, mix, pow, max, dot, abs, smoothstep, varying, Fn, screenCoordinate, modelViewProjection, normalWorld, positionView } from "three/tsl";
 import { tex } from "./psxtex.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { assetBuffer } from "./assetpack.js";
 
 export { THREE };
 
@@ -88,6 +91,7 @@ export async function createEngine(cfg, canvas) {
     else if (opts.emissive) { const e = new THREE.Color(opts.emissive); m._emis = vec3(e.r, e.g, e.b).mul(opts.emissiveIntensity ?? 1); }
     if (opts.map) m.map = opts.map;
     m.userData.baseColor = opts.color || "#ffffff";
+    m.userData.opts = opts;
     return m;
   }
   const outline = () => null; // contours toon retirés : ils cassaient le look PS1
@@ -108,23 +112,22 @@ export async function createEngine(cfg, canvas) {
   }
   const render = () => renderer.render(scene, camera);
   // chargeurs de modèles à la demande (chunks séparés) : GLB/glTF et FBX (packs PSX itch.io)
-  let gltf = null, fbx = null;
+  let gltf = null;
   const loadGLB = async (url) => {
     if (!gltf) {
-      const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
-      const { MeshoptDecoder } = await import("three/examples/jsm/libs/meshopt_decoder.module.js");
       await MeshoptDecoder.ready;
       gltf = new GLTFLoader(); gltf.setMeshoptDecoder(MeshoptDecoder);
     }
-    return gltf.loadAsync(url);
+    const buf = await assetBuffer(url);
+    return gltf.parseAsync(buf, "");
   };
-  const loadFBX = async (url) => { if (!fbx) { const { FBXLoader } = await import("three/examples/jsm/loaders/FBXLoader.js"); fbx = new FBXLoader(); } return { scene: await fbx.loadAsync(url) }; };
-  const loadModel = (url) => (/\.fbx$/i.test(url) ? loadFBX(url) : loadGLB(url));
+  const loadModel = (url) => loadGLB(url);
   /** Passe un modèle importé en PSX : textures Nearest, matériau PSX qui garde la texture et la couleur. */
-  const psxify = (obj) => { obj.traverse((o) => { if (!o.isMesh) return; const src = Array.isArray(o.material) ? o.material[0] : o.material; const map = src && src.map; if (map) { map.magFilter = map.minFilter = THREE.NearestFilter; map.generateMipmaps = false; } o.material = material({ map, color: src && src.color ? "#" + src.color.getHexString() : "#ffffff" }); }); return obj; };
+  const psxCache = new Map();
+  const psxify = (obj) => { obj.traverse((o) => { if (!o.isMesh) return; const src = Array.isArray(o.material) ? o.material[0] : o.material; const map = src && src.map; if (map) { map.magFilter = map.minFilter = THREE.NearestFilter; map.generateMipmaps = false; } const key = (map ? map.uuid : "none") + ":" + (src && src.color ? src.color.getHexString() : "ffffff"); if (!psxCache.has(key)) psxCache.set(key, material({ map, color: src && src.color ? "#" + src.color.getHexString() : "#ffffff" })); o.material = psxCache.get(key); }); return obj; };
   /** Normalisation d'échelle à l'import : hauteur cible (perso = 1,80 m). */
   const normalize = (obj, height) => { const b = new THREE.Box3().setFromObject(obj), h = b.max.y - b.min.y || 1; obj.scale.multiplyScalar(height / h); obj.position.y -= b.min.y * height / h; return obj; };
-  return { THREE, renderer, scene, camera, backend, subdiv: X.subdivide, material, outline, windAmp, U, size, setTime, render, loadGLB, loadFBX, loadModel, psxify, normalize, tex };
+  return { THREE, renderer, scene, camera, backend, subdiv: X.subdivide, material, outline, windAmp, U, size, setTime, render, loadGLB, loadModel, psxify, normalize, tex };
 }
 
 /** Particules semi-transparentes (fumée, sable, nuages) : sprites instanciés pilotés par JSON. */
